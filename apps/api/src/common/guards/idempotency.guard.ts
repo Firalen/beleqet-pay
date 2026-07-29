@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, Injectable, ConflictException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable, OnModuleDestroy, ConflictException } from '@nestjs/common';
 import Redis from 'ioredis';
 
 /**
@@ -10,8 +10,12 @@ import Redis from 'ioredis';
  * button from granting credits or moving money twice.
  */
 @Injectable()
-export class IdempotencyGuard implements CanActivate {
+export class IdempotencyGuard implements CanActivate, OnModuleDestroy {
   private redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379');
+
+  async onModuleDestroy() {
+    this.redis.disconnect();
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest();
