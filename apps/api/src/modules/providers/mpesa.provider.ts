@@ -51,9 +51,9 @@ export class MpesaProvider implements PaymentProvider {
           Timestamp: timestamp,
           TransactionType: 'CustomerPayBillOnline',
           Amount: Math.round(Number(input.amount)),
-          PartyA: input.metadata?.msisdn ?? '',
+          PartyA: input.msisdn ?? '',
           PartyB: this.shortCode,
-          PhoneNumber: input.metadata?.msisdn ?? '',
+          PhoneNumber: input.msisdn ?? '',
           CallBackURL: input.successRedirectUrl,
           AccountReference: input.txRef,
           TransactionDesc: 'Beleqet Pay checkout',
@@ -76,7 +76,16 @@ export class MpesaProvider implements PaymentProvider {
         { BusinessShortCode: this.shortCode, Password: password, Timestamp: timestamp, CheckoutRequestID: providerRef },
         { headers: { Authorization: `Bearer ${token}` } },
       );
-      const status = data.ResultCode === '0' ? 'SUCCESS' : data.ResultCode === undefined ? 'PENDING' : 'FAILED';
+      // Daraja's ResultCode is numeric (0 on success), not a string — comparing
+      // against '0' always failed, so successful payments were reported FAILED.
+      const status = data.ResultCode === 0 ? 'SUCCESS' : data.ResultCode === undefined ? 'PENDING' : 'FAILED';
+      // KNOWN GAP: stkpushquery's response doesn't include the paid amount
+      // (Daraja only returns it in the original STK callback body), so this
+      // hardcoded '0.00' will fail PaymentSettlementProcessor's amount-match
+      // check against tx.amount and leave successful MPESA charges PENDING
+      // rather than silently trusting an unverified amount. Fixing this for
+      // real needs Safaricom's transactionstatus/v1/query endpoint (which
+      // does return Amount) in place of this call.
       return { status, amount: '0.00', currency: 'KES', providerRef };
     } catch (err: any) {
       throw new BadGatewayException(`M-PESA query failed: ${err.response?.data?.errorMessage ?? err.message}`);

@@ -1,18 +1,18 @@
+import { config } from 'dotenv';
+import { resolve } from 'path';
+
+config({ path: resolve(__dirname, '../../../.env') });
+
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import { json } from 'express';
 import { AppModule } from './app.module';
-import { rawBodyMiddleware } from './common/middleware/raw-body.middleware';
+import { configureApp } from './app-setup';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-
-  // Webhook routes need the exact raw byte buffer to verify HMAC signatures,
-  // so this middleware runs BEFORE the JSON body parser.
-  app.use(rawBodyMiddleware);
-  app.use(json());
-
-  app.enableCors({ origin: process.env.DASHBOARD_ORIGIN ?? '*' });
+  // bodyParser: false — Nest's default parser would otherwise consume the
+  // request stream before configureApp's raw-capture middleware runs.
+  const app = await NestFactory.create(AppModule, { bodyParser: false });
+  configureApp(app);
 
   const port = process.env.PORT ?? 4000;
   await app.listen(port);

@@ -3,6 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "packageManager": "pnpm@9.9.0",
+  "workspaces": ["apps/*", "packages/*"],
   "scripts": {
     "build": "pnpm -r --if-present run build",
     "test": "pnpm --filter @beleqet/api run test:e2e",

@@ -4,6 +4,7 @@ export interface InitializeChargeInput {
   currency: string;
   customerEmail: string;
   successRedirectUrl: string;
+  msisdn?: string;
   metadata?: Record<string, unknown>;
 }
 

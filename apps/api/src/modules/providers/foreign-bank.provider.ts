@@ -25,26 +25,39 @@ export class ForeignBankProvider implements PaymentProvider {
   private readonly accessToken = process.env.FOREIGN_BANK_ACCESS_TOKEN ?? '';
   private readonly webhookSecret = process.env.FOREIGN_BANK_WEBHOOK_SECRET ?? '';
 
+  /** Escapes XML special characters so user-controlled fields (email, txRef) can't break or inject into the message structure. */
+  private escapeXml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
   /** Minimal, schema-correct pain.001 message for a single credit transfer. */
   private buildPain001(input: InitializeChargeInput): string {
     const now = new Date().toISOString();
+    const txRef = this.escapeXml(input.txRef);
+    const customerEmail = this.escapeXml(input.customerEmail);
+    const currency = this.escapeXml(input.currency);
     return `<?xml version="1.0" encoding="UTF-8"?>
 <Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.001.001.09">
   <CstmrCdtTrfInitn>
     <GrpHdr>
-      <MsgId>${input.txRef}</MsgId>
+      <MsgId>${txRef}</MsgId>
       <CreDtTm>${now}</CreDtTm>
       <NbOfTxs>1</NbOfTxs>
       <InitgPty><Nm>Beleqet Pay</Nm></InitgPty>
     </GrpHdr>
     <PmtInf>
-      <PmtInfId>${input.txRef}</PmtInfId>
+      <PmtInfId>${txRef}</PmtInfId>
       <PmtMtd>TRF</PmtMtd>
-      <Dbtr><Nm>${input.customerEmail}</Nm></Dbtr>
+      <Dbtr><Nm>${customerEmail}</Nm></Dbtr>
       <DbtrAgt><FinInstnId><BICFI>${this.bic}</BICFI></FinInstnId></DbtrAgt>
       <CdtTrfTxInf>
-        <PmtId><EndToEndId>${input.txRef}</EndToEndId></PmtId>
-        <Amt><InstdAmt Ccy="${input.currency}">${input.amount}</InstdAmt></Amt>
+        <PmtId><EndToEndId>${txRef}</EndToEndId></PmtId>
+        <Amt><InstdAmt Ccy="${currency}">${input.amount}</InstdAmt></Amt>
       </CdtTrfTxInf>
     </PmtInf>
   </CstmrCdtTrfInitn>

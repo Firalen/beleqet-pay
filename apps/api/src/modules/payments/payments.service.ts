@@ -76,6 +76,7 @@ export class PaymentsService {
           currency: input.currency,
           customerEmail: input.customerEmail,
           successRedirectUrl: input.successRedirectUrl,
+          msisdn: input.msisdn,
           metadata: input.metadata,
         });
 

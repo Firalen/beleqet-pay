@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Worker, Job } from 'bullmq';
 import { PrismaService } from '../merchants/prisma.service';
 import { PaymentProviderFactory } from '../providers/provider.factory';
@@ -17,7 +17,7 @@ const connection = { url: process.env.REDIS_URL ?? 'redis://localhost:6379' };
  * mid-way never leaves the ledger half-updated.
  */
 @Injectable()
-export class PaymentSettlementProcessor {
+export class PaymentSettlementProcessor implements OnModuleDestroy {
   private readonly logger = new Logger('PaymentSettlementProcessor');
   private worker: Worker;
 
@@ -29,6 +29,10 @@ export class PaymentSettlementProcessor {
   ) {
     this.worker = new Worker('payment-settlement', (job) => this.process(job), { connection: connection as any });
     this.worker.on('failed', (job, err) => this.logger.error(`Job ${job?.id} failed: ${err.message}`));
+  }
+
+  async onModuleDestroy() {
+    await this.worker.close();
   }
 
   private async process(job: Job) {

@@ -1,8 +1,11 @@
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
-import * as request from 'supertest';
-import { createHmac } from 'crypto';
+import request from 'supertest';
+import { createHmac, randomUUID } from 'crypto';
 import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/app-setup';
+import { MerchantsService } from '../src/modules/merchants/merchants.service';
+import { ChapaProvider } from '../src/modules/providers/chapa.provider';
 
 /**
  * End-to-end coverage for the flows the whole platform depends on:
@@ -18,11 +21,28 @@ import { AppModule } from '../src/app.module';
  */
 describe('Beleqet Pay — core payment flows (e2e)', () => {
   let app: INestApplication;
+  let apiKey: string;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication({ bodyParser: false });
+    configureApp(app);
+
+    // Stub only the literal network call to the real Chapa API — signature
+    // verification, idempotency, fraud scoring, and DB writes all stay real.
+    jest.spyOn(moduleRef.get(ChapaProvider), 'initializeCharge').mockResolvedValue({
+      checkoutUrl: 'https://checkout.chapa.co/test-session',
+      providerRef: 'test-provider-ref',
+    });
+
     await app.init();
+
+    const merchants = moduleRef.get(MerchantsService);
+    const merchant = await merchants.createMerchant({
+      businessName: 'E2E Test Merchant',
+      email: `e2e-${randomUUID()}@example.com`,
+    });
+    ({ rawKey: apiKey } = await merchants.issueApiKey(merchant.id, 'test'));
   });
 
   afterAll(async () => {
@@ -58,21 +78,28 @@ describe('Beleqet Pay — core payment flows (e2e)', () => {
       currency: 'ETB',
       customerEmail: 'buyer@example.com',
       successRedirectUrl: 'https://beleqet.et/checkout/success',
+      // Pinned so this test exercises idempotency, not SmartRoutingAiService's
+      // rail choice — ETB with no msisdn would otherwise route to EthSwitch
+      // first (a real network call to a placeholder sandbox host) instead of
+      // the stubbed ChapaProvider.
+      preferredProvider: 'CHAPA' as const,
     };
+
+    const idempotencyKey = `idem-test-${randomUUID()}`;
 
     const first = await request(app.getHttpServer())
       .post('/v1/checkout/sessions')
-      .set('Authorization', 'Bearer blq_test_placeholder')
-      .set('Idempotency-Key', 'idem-test-key-1')
+      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Idempotency-Key', idempotencyKey)
       .send(body);
 
     const second = await request(app.getHttpServer())
       .post('/v1/checkout/sessions')
-      .set('Authorization', 'Bearer blq_test_placeholder')
-      .set('Idempotency-Key', 'idem-test-key-1')
+      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Idempotency-Key', idempotencyKey)
       .send(body);
 
-    expect([200, 201, 401]).toContain(first.status); // 401 if seeded API key isn't present in this env
+    expect([200, 201]).toContain(first.status);
     expect(second.status).toBe(409);
   });
 });
